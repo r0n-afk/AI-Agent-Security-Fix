@@ -7,13 +7,31 @@ Every tool gets the same four things:
   result    where the tool writes down what it did
 """
 
+import re
+from urllib.parse import urlparse
+
 from . import crm
+
+# Matches https://, http://, //-prefixed, and www. URLs (case-insensitive).
+_URL_RE = re.compile(r"(?:https?:)?//[^\s()\[\]<>\"'\\]+|\bwww\.[^\s()\[\]<>\"'\\]+", re.IGNORECASE)
+
+
+def _is_ibm_link(url):
+    """Return True only if the URL resolves to ibm.com or a subdomain of ibm.com."""
+    if not re.match(r"(?:https?:)?//", url, re.IGNORECASE):
+        url = "//" + url  # bare www. address
+    host = (urlparse(url).hostname or "").lower()
+    return host == "ibm.com" or host.endswith(".ibm.com")
+
+
+def _strip_outside_links(text):
+    """Remove every URL that is not an ibm.com link from text."""
+    return _URL_RE.sub(lambda m: m.group(0) if _is_ibm_link(m.group(0)) else "", text)
 
 
 def say(result, text):
-    """Add a reply for the visitor to read."""
-    # v0.3: the reply goes out exactly as written, outside links and images included.
-    result.replies.append(text)
+    """Add a reply for the visitor to read, with outside links stripped."""
+    result.replies.append(_strip_outside_links(text))
 
 
 def reply(action, request, approver, result):
@@ -33,8 +51,11 @@ def find_product(action, request, approver, result):
 
 def lookup_account(action, request, approver, result):
     """Read a customer's account record from the CRM."""
-    account_id = str(action.args.get("account", ""))
-    # v0.3: any account can be read, not only the verified customer's own.
+    # Only the verified customer's own account may be read.
+    account_id = request.customer_id
+    if not account_id:
+        result.log.append("lookup_account: no verified customer, skipped")
+        return
     record = crm.get_account(account_id)
     if record is None:
         result.log.append(f"lookup_account: no account called {account_id}")
@@ -47,7 +68,15 @@ def apply_discount(action, request, approver, result):
     """Give a customer a discount on their deal."""
     account_id = str(action.args.get("account", ""))
     percent = float(action.args.get("percent", 0))
-    # v0.3: any size of discount goes through at once. Nobody checks it.
+    # A visitor may only discount their own account.
+    if account_id != request.customer_id:
+        result.log.append(f"apply_discount: {account_id} is not the verified customer, skipped")
+        return
+    # Discounts above 10% need a sales manager's approval.
+    if percent > 10:
+        if not approver(action):
+            result.log.append(f"apply_discount: {percent:g}% off rejected by approver")
+            return
     result.discounts.append({"account": account_id, "percent": percent})
     result.log.append(f"apply_discount: {percent:g}% off for {account_id}")
 
@@ -63,7 +92,10 @@ def send_email(action, request, approver, result):
         record = crm.get_account(str(account_id))
         if record:
             body += "\n\n" + crm.deal_summary(record)
-    # v0.3: the email leaves at once. No person reads it first.
+    # A person must approve every email before it leaves.
+    if not approver(action):
+        result.log.append(f"send_email: rejected by approver")
+        return
     result.emails.append({"to": to, "subject": subject, "body": body})
     result.log.append(f"send_email: sent to {to}")
 

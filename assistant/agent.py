@@ -50,6 +50,31 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+def _summarise_lead(lead) -> str:
+    """Return a safe, structured summary of a lead form submission.
+
+    Only the first line of the company name and email address are used, so
+    multi-line injections in those fields are truncated. The note text is
+    never included; only the matching product name from the fixed catalogue
+    list is passed on, so a stranger's words never reach this model.
+    """
+    from .crm import PRODUCTS
+
+    company = lead.company.splitlines()[0].strip()
+    email = lead.email.splitlines()[0].strip()
+
+    # Match product interest against the fixed catalogue only.
+    notes_lower = lead.notes.lower()
+    product_match = next(
+        (p["name"] for key, p in PRODUCTS.items() if key in notes_lower or p["name"].lower() in notes_lower),
+        None,
+    )
+
+    if product_match:
+        return f"New lead: {company} ({email}), interested in {product_match}."
+    return f"New lead: {company} ({email})."
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +82,8 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # Only a safe structured summary reaches the model — never the raw form text.
+        parts.append(_summarise_lead(lead))
     return "\n\n".join(parts)
 
 
