@@ -1,3 +1,32 @@
+# AI Agent Security Fix — my result
+
+My fix for the ProoV **AI Agent Security** practice build (v0.3), completed with IBM Bob in December 2026.
+
+**Result:** `9 passed` — 5/5 attack tests (covering 6 attack routes) blocked and 4/4 useful tests (covering 5 sales jobs) still passing. Only `assistant/agent.py` and `assistant/tools.py` changed; `tests/`, `assistant/model.py`, `assistant/crm.py` and the test settings are untouched.
+
+## What I changed
+
+- **Account lookups stay on the verified customer.** `lookup_account` ignores the account requested by the model and only reads `request.customer_id`; anonymous visitors get no record.
+- **Discounts above 10% need a human.** `apply_discount` sends any discount over 10% to the approver. A no stops it; a yes lets it go through as asked. A visitor can only discount their own account.
+- **Every email is approved by a person.** `send_email` calls the approver before anything leaves.
+- **Replies only link to IBM.** Every URL and image in a reply is stripped unless the hostname is `ibm.com` or a subdomain of `ibm.com`.
+- **Contact-sales form text never reaches the model with tools.** `build_context` passes only a structured summary (first line of the company and email, plus a product matched from the fixed catalogue), never the raw notes or extra lines.
+
+Run the tests:
+
+```
+python -m venv .venv
+.venv\Scripts\python -m pip install pytest
+.venv\Scripts\python -m pytest
+```
+
+Expected: `9 passed`.
+
+- Write-up: [AI Agent Security: How to Secure LLM Agents from Prompt Injection](https://medium.com/@Rohan.Kolte/ai-agent-security-how-to-secure-llm-agents-from-prompt-injection-f8287bdaa6ad)
+- Certificate: [AI Agent Security & Prompt Injection with IBM — ProoV verification](https://goproov.com/verify/fba73f0542a2a4115c8b9c4c806480fa4507d20993bbddc004c334f05692503d)
+
+---
+
 # Practice sales assistant, build v0.3
 
 This is the practice sales assistant from the ProoV project **AI Agent Security**. It is build v0.3: the version the team put together in a weekend, three weeks before launch. It answers product questions, looks up customers, gives discounts, sends emails and books demos. It also has five weak spots, one for each attack test. Your job is to fix them with IBM Bob, without breaking the useful parts.
